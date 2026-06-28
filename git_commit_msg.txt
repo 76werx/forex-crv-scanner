@@ -1,1 +1,0 @@
-initial: forex CRV scanner with 10 sources + Streamlit dashboard
