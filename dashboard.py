@@ -5,14 +5,20 @@ forex_crv_scanner – Streamlit Dashboard
 Start:  streamlit run dashboard.py
 """
 
-import os, sys, json
-sys.stdout.reconfigure(encoding='utf-8')
-os.chdir(os.path.dirname(os.path.abspath(__file__)))
+import os, sys, json, traceback
+sys.dont_write_bytecode = True
 
 import streamlit as st
 import pandas as pd
 from datetime import datetime
-from app.runner import run
+
+# Cloud-sicherer Import
+try:
+    from app.runner import run
+except Exception as e:
+    st.error(f"Import-Fehler: {e}")
+    st.code(traceback.format_exc())
+    st.stop()
 
 st.set_page_config(page_title="Forex CRV Scanner", layout="wide")
 st.title("📊 Forex CRV Scanner")
@@ -23,10 +29,14 @@ with st.sidebar:
     st.header("Steuerung")
     if st.button("🔄 Jetzt scannen", type="primary", use_container_width=True):
         with st.spinner("Sammle 212 Signale von 10 Quellen..."):
-            ranked = run(verbose=False)
-            st.session_state["ranked"] = ranked
-            st.session_state["timestamp"] = datetime.now()
-        st.success("Fertig!")
+            try:
+                ranked = run(verbose=False)
+                st.session_state["ranked"] = ranked
+                st.session_state["timestamp"] = datetime.now()
+                st.success(f"Fertig! {len(ranked)} Pairs gerankt.")
+            except Exception as e:
+                st.error(f"Scan-Fehler: {e}")
+                st.code(traceback.format_exc())
         st.rerun()
 
     st.divider()
@@ -45,7 +55,6 @@ with st.sidebar:
     ]:
         st.markdown(f"- {q}")
 
-# Ranking-Tabelle
 if "ranked" in st.session_state and st.session_state["ranked"]:
     ranked = st.session_state["ranked"]
     ts = st.session_state.get("timestamp", datetime.now())
@@ -55,7 +64,7 @@ if "ranked" in st.session_state and st.session_state["ranked"]:
 
     rows = []
     for i, r in enumerate(ranked, 1):
-        arrow = "🟢" if r.direction == "long" else ("🔴" if r.direction == "short" else "⚪")
+        arrow = "🟢" if r.direction == "long" else "🔴"
         rows.append({
             "Rang": i,
             "Pair": r.pair,
@@ -66,7 +75,6 @@ if "ranked" in st.session_state and st.session_state["ranked"]:
             "Stop": f"{r.stop:.4f}",
             "CRV": f"{r.crv:.1f}",
             "Score": f"{r.final_score:.3f}",
-            "Agreement": f"{r.agreement_score:.0%}",
             "Quellen": ", ".join(r.sources_used),
         })
 
@@ -74,7 +82,6 @@ if "ranked" in st.session_state and st.session_state["ranked"]:
     st.dataframe(df, hide_index=True, use_container_width=True,
                  column_config={"": st.column_config.TextColumn(width="small")})
 
-    # Detail-Ansicht
     with st.expander("📋 Detailansicht pro Pair"):
         col1, col2 = st.columns(2)
         for idx, r in enumerate(ranked):
@@ -87,15 +94,16 @@ if "ranked" in st.session_state and st.session_state["ranked"]:
                 st.markdown(f"Quellen: {', '.join(r.sources_used)}")
                 st.divider()
 
-    # JSON-Download
     col_a, col_b = st.columns(2)
     with col_a:
-        st.download_button("📥 Ranking als JSON", json.dumps([r.to_dict() for r in ranked], indent=2),
+        st.download_button("📥 Ranking als JSON",
+                           json.dumps([r.to_dict() for r in ranked], indent=2),
                            "ranked_pairs.json", use_container_width=True)
     with col_b:
         if os.path.exists("data/normalized/signals.json"):
             with open("data/normalized/signals.json", "r") as f:
-                st.download_button("📥 Alle Signale", f.read(), "signals.json", use_container_width=True)
+                st.download_button("📥 Alle Signale", f.read(), "signals.json",
+                                   use_container_width=True)
 else:
     st.info("👈 Klicke auf **Jetzt scannen** um das erste Ranking zu erstellen.")
     st.markdown("""
