@@ -11,14 +11,27 @@ sys.dont_write_bytecode = True
 import streamlit as st
 import pandas as pd
 from datetime import datetime
+import json, os, traceback
 
-# Cloud-sicherer Import
-try:
+
+@st.cache_data(ttl=300, show_spinner=False)
+def run_cached():
+    """Gecachter Scan – 5 Minuten gültig (verhindert Timeouts)."""
     from app.runner import run
-except Exception as e:
-    st.error(f"Import-Fehler: {e}")
-    st.code(traceback.format_exc())
-    st.stop()
+    return run(verbose=False)
+
+
+def load_cached_data():
+    """Lädt zuletzt gespeicherte Daten aus JSON (für schnellen Start)."""
+    try:
+        with open("data/ranked/ranked_pairs.json", "r") as f:
+            data = json.load(f)
+        if data:
+            from app.models import RankedPair
+            return [RankedPair(**d) for d in data]
+    except Exception:
+        pass
+    return None
 
 st.set_page_config(page_title="Forex CRV Scanner", layout="wide")
 st.title("📊 Forex CRV Scanner")
@@ -28,9 +41,10 @@ st.caption(f"{datetime.now().strftime('%d.%m.%Y %H:%M')} UTC · 10 Datenquellen 
 with st.sidebar:
     st.header("Steuerung")
     if st.button("🔄 Jetzt scannen", type="primary", use_container_width=True):
-        with st.spinner("Sammle 212 Signale von 10 Quellen..."):
+        with st.spinner("Sammle 212 Signale von 10 Quellen (dauert ~2 Min.)..."):
             try:
-                ranked = run(verbose=False)
+                ranked = run_cached.clear()
+                ranked = run_cached()
                 st.session_state["ranked"] = ranked
                 st.session_state["timestamp"] = datetime.now()
                 st.success(f"Fertig! {len(ranked)} Pairs gerankt.")
@@ -54,6 +68,13 @@ with st.sidebar:
         "DailyForex (RSI/Stochastic)",
     ]:
         st.markdown(f"- {q}")
+
+# Initial: gecachte Daten oder gespeicherte JSON-Daten laden
+if "ranked" not in st.session_state:
+    cached = load_cached_data()
+    if cached:
+        st.session_state["ranked"] = cached
+        st.session_state["timestamp"] = datetime.now()
 
 if "ranked" in st.session_state and st.session_state["ranked"]:
     ranked = st.session_state["ranked"]
